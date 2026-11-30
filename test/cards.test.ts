@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildFortuneCard } from '../src/cards.js';
+import { buildFortuneCard, score } from '../src/cards.js';
 import { ANIMALS, buildDayFacts } from '../src/domain.js';
 import { templateTexts } from '../src/llm.js';
 
@@ -22,6 +22,37 @@ test('생일 상자와 별점 유지', () => {
   assert.match(json, /🎂 생일 쪽지/);
   assert.match(json, /케이크…/);
   assert.match(json, /오늘 제일 좋은 띠는 \*\*말\*\*… \*\*소\*\*띠는 쉬어 가세요…/);
+});
+test('별/점수 보기 전환', () => {
+  const facts = buildDayFacts('2026-11-27', []);
+  const card = buildFortuneCard(facts, templateTexts(facts), 'u') as { body: any[] };
+  const all: any[] = [];
+  const walk = (o: any) => { if (o && typeof o === 'object') { if (o.id) all.push(o); Object.values(o).forEach(walk); } };
+  walk(card.body);
+  const byId = Object.fromEntries(all.map((o) => [o.id, o]));
+  const ids = ANIMALS.flatMap((_, i) => [`s${i}`, `p${i}`, `ds${i}`, `dp${i}`]);
+  // 처음에는 별만 보이고, 두 버튼이 별·점수 요소와 서로를 모두 바꾼다
+  for (const [id, title, visible] of [['toScore', '🔢 점수로 보기', true], ['toStar', '⭐ 별로 보기', false]] as const) {
+    assert.equal(byId[id].isVisible, visible);
+    assert.equal(byId[id].actions[0].title, title);
+    assert.deepEqual(byId[id].actions[0].targetElements, [...ids, 'toScore', 'toStar']);
+  }
+  for (const id of ids) assert.equal(byId[id].isVisible === false, id.startsWith('p') || id.startsWith('dp'), id);
+  facts.rows.forEach((r, i) => {
+    const total = Number(byId[`p${i}`].text.replace('점', ''));
+    assert.equal(byId[`p${i}`].color, byId[`s${i}`].color);
+    assert.equal(total, score(r.stars, `2026-11-27:${r.animal}:total`));
+    assert.deepEqual(byId[`dp${i}`].facts.slice(3), byId[`ds${i}`].facts.slice(3));
+    assert.equal(byId[`dp${i}`].facts[0].value, `${score(r.meeting, `2026-11-27:${r.animal}:meeting`)}점`);
+  });
+});
+test('점수 구간과 색', () => {
+  const bands: Record<number, [number, number]> = { 1: [40, 54], 2: [55, 69], 3: [70, 79], 4: [80, 89], 5: [90, 100] };
+  for (let n = 1; n <= 5; n++) for (let k = 0; k < 300; k++) {
+    const v = score(n, `k${k}`);
+    assert.ok(v >= bands[n][0] && v <= bands[n][1], `${n}: ${v}`);
+  }
+  assert.equal(score(4, 'a'), score(4, 'a'));
 });
 test('최대 길이 문장에서도 28KB 이하', () => {
   const facts = buildDayFacts('2026-12-11', [{ name: '가'.repeat(10), monthDay: '12-12' }]);

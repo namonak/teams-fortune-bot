@@ -1,5 +1,5 @@
 import type { DayHint } from './calendar.js';
-import { ANIMALS, yearGanji, type DayFacts, type Relation } from './domain.js';
+import { ANIMALS, seeded, yearGanji, type DayFacts, type Relation } from './domain.js';
 import type { DayTexts } from './llm.js';
 
 // 'HH:MM' → '오전 9시 30분'
@@ -26,6 +26,18 @@ export const TIME_FORMAT_TEXT = '저… 시각은 07:00~18:00 사이로 `@쓱부
 const WEEKDAYS = '일월화수목금토';
 
 const stars = (n: number) => '★'.repeat(n) + '☆'.repeat(5 - n);
+
+// 별 개수마다 점수 구간이 있고, 구간 안의 값은 날짜·띠·항목으로 정합니다.
+const SCORE_BANDS = [[0, 0], [40, 54], [55, 69], [70, 79], [80, 89], [90, 100]];
+export const score = (n: number, key: string) => seeded(`${key}:score`, SCORE_BANDS[n][0], SCORE_BANDS[n][1]);
+const starColor = (n: number) => n >= 4 ? 'Good' : n <= 2 ? 'Attention' : 'Warning';
+
+// 카드의 「점수로 보기」·「별로 보기」 버튼이 서로 바꿔 보여 줄 요소들(누른 사람 화면에서만 바뀝니다)
+const VIEW_IDS = ANIMALS.flatMap((_, i) => [`s${i}`, `p${i}`, `ds${i}`, `dp${i}`]);
+const viewButton = (id: string, title: string, visible: boolean) => ({
+  type: 'ActionSet', id, isVisible: visible, spacing: 'Small',
+  actions: [{ type: 'Action.ToggleVisibility', title, targetElements: [...VIEW_IDS, 'toScore', 'toStar'] }],
+});
 
 // 받침이 있으면 '과', 없으면 '와'(뱀과, 쥐와)
 const withGwa = (word: string) => word + ((word.charCodeAt(word.length - 1) - 0xac00) % 28 ? '과' : '와');
@@ -75,35 +87,43 @@ export function buildFortuneCard(facts: DayFacts, texts: DayTexts, iconUrl: stri
   const [year, month, day] = facts.date.split('-').map(Number);
   const dayAnimal = ANIMALS[facts.dayBranch];
 
-  const rowItems = facts.rows.flatMap((r, i) => [
-    {
-      type: 'Container', id: `row${i}`, separator: true, spacing: 'Small',
-      selectAction: { type: 'Action.ToggleVisibility', targetElements: [`d${i}`, `open${i}`, `close${i}`] },
-      items: [{ type: 'ColumnSet', columns: [
-        { type: 'Column', width: '52px', items: [{ type: 'TextBlock', text: ANIMALS[r.animal], weight: 'Bolder' }] },
-        { type: 'Column', width: 'auto', items: [{ type: 'TextBlock', text: stars(r.stars), color: r.stars >= 4 ? 'Good' : r.stars <= 2 ? 'Attention' : 'Warning' }] },
-        { type: 'Column', width: 'stretch', items: [{ type: 'TextBlock', text: texts.rows[i].line, wrap: true }] },
-        { type: 'Column', width: 'auto', items: [
-          { type: 'TextBlock', id: `open${i}`, text: '▾', isSubtle: true },
-          { type: 'TextBlock', id: `close${i}`, text: '▴', isSubtle: true, isVisible: false, spacing: 'None' },
-        ] },
-      ] }],
-    },
-    {
-      type: 'Container', id: `d${i}`, isVisible: false, style: 'emphasis', spacing: 'None',
-      items: [
-        { type: 'FactSet', facts: [
-          { title: '💬 회의운', value: stars(r.meeting) },
-          { title: '🍚 점심운', value: stars(r.lunch) },
-          { title: '🏃 칼퇴운', value: stars(r.leave) },
-          { title: '🍽️ 행운 메뉴', value: r.menu },
-          { title: '🎨 행운의 색', value: r.color },
-        ] },
-        { type: 'TextBlock', text: texts.rows[i].extra, wrap: true },
-        { type: 'TextBlock', text: why(r.relation, dayAnimal), isSubtle: true, size: 'Small', spacing: 'Small' },
-      ],
-    },
-  ]);
+  const rowItems = facts.rows.flatMap((r, i) => {
+    const key = (item: string) => `${facts.date}:${r.animal}:${item}`;
+    const detailFacts = (fmt: (n: number, item: string) => string) => [
+      { title: '💬 회의운', value: fmt(r.meeting, 'meeting') },
+      { title: '🍚 점심운', value: fmt(r.lunch, 'lunch') },
+      { title: '🏃 칼퇴운', value: fmt(r.leave, 'leave') },
+      { title: '🍽️ 행운 메뉴', value: r.menu },
+      { title: '🎨 행운의 색', value: r.color },
+    ];
+    return [
+      {
+        type: 'Container', id: `row${i}`, separator: true, spacing: 'Small',
+        selectAction: { type: 'Action.ToggleVisibility', targetElements: [`d${i}`, `open${i}`, `close${i}`] },
+        items: [{ type: 'ColumnSet', columns: [
+          { type: 'Column', width: '52px', items: [{ type: 'TextBlock', text: ANIMALS[r.animal], weight: 'Bolder' }] },
+          { type: 'Column', width: 'auto', items: [
+            { type: 'TextBlock', id: `s${i}`, text: stars(r.stars), color: starColor(r.stars) },
+            { type: 'TextBlock', id: `p${i}`, text: `${score(r.stars, key('total'))}점`, color: starColor(r.stars), isVisible: false, spacing: 'None' },
+          ] },
+          { type: 'Column', width: 'stretch', items: [{ type: 'TextBlock', text: texts.rows[i].line, wrap: true }] },
+          { type: 'Column', width: 'auto', items: [
+            { type: 'TextBlock', id: `open${i}`, text: '▾', isSubtle: true },
+            { type: 'TextBlock', id: `close${i}`, text: '▴', isSubtle: true, isVisible: false, spacing: 'None' },
+          ] },
+        ] }],
+      },
+      {
+        type: 'Container', id: `d${i}`, isVisible: false, style: 'emphasis', spacing: 'None',
+        items: [
+          { type: 'FactSet', id: `ds${i}`, facts: detailFacts((n) => stars(n)) },
+          { type: 'FactSet', id: `dp${i}`, isVisible: false, spacing: 'None', facts: detailFacts((n, item) => `${score(n, key(item))}점`) },
+          { type: 'TextBlock', text: texts.rows[i].extra, wrap: true },
+          { type: 'TextBlock', text: why(r.relation, dayAnimal), isSubtle: true, size: 'Small', spacing: 'Small' },
+        ],
+      },
+    ];
+  });
 
   return {
     type: 'AdaptiveCard', version: '1.5',
@@ -117,6 +137,8 @@ export function buildFortuneCard(facts: DayFacts, texts: DayTexts, iconUrl: stri
       ] },
       ...birthdayBox(facts, texts.birthday),
       { type: 'TextBlock', text: `오늘 제일 좋은 띠는 **${ANIMALS[facts.best]}**… **${ANIMALS[facts.rest]}**띠는 쉬어 가세요…`, wrap: true, spacing: 'Medium' },
+      viewButton('toScore', '🔢 점수로 보기', true),
+      viewButton('toStar', '⭐ 별로 보기', false),
       ...rowItems,
       { type: 'TextBlock', text: `🌙 ${texts.news}`, wrap: true, separator: true },
       { type: 'TextBlock', text: `오늘은 ${facts.ganji}일(${dayAnimal}날)이에요… 재미로만 봐 주세요…`, isSubtle: true, size: 'Small', wrap: true },

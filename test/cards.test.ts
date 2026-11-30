@@ -34,6 +34,7 @@ test('별/점수 보기 전환', () => {
   // 처음에는 별만 보이고, 두 버튼이 별·점수 요소와 서로를 모두 바꾼다
   for (const [id, title, visible] of [['toScore', '🔢 점수로 보기', true], ['toStar', '⭐ 별로 보기', false]] as const) {
     assert.equal(byId[id].isVisible, visible);
+    assert.equal(byId[id].actions[0].type, 'Action.ToggleVisibility');
     assert.equal(byId[id].actions[0].title, title);
     assert.deepEqual(byId[id].actions[0].targetElements, [...ids, 'toScore', 'toStar']);
   }

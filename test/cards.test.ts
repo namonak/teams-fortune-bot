@@ -10,7 +10,12 @@ test('카드 구조', () => {
   for (let i = 0; i < 12; i++) assert.match(json, new RegExp(`"targetElements":\\["d${i}","open${i}","close${i}"\\]`));
   assert.ok(json.indexOf('"쥐"') < json.indexOf('"돼지"'));
   assert.match(json, /오늘 제일 좋은 띠는 \*\*원숭이\*\*… \*\*돼지\*\*띠는 쉬어 가세요…/);
-  assert.match(json, /오늘은 을사일\(뱀날\)이에요/);
+  assert.match(json, /오늘은 뱀날\(을사일\)이에요/);
+  // 을사일(뱀날): 돼지는 충, 원숭이는 육합, 뱀은 오늘의 띠
+  assert.ok(json.includes('오늘은 뱀날… 뱀과 정반대 띠라 부딪히기 쉬워요… 쉬어 가세요… (충)'));
+  assert.ok(json.includes('오늘은 뱀날… 뱀과 단짝 띠라 술술 풀리는 날이에요… (육합)'));
+  assert.ok(json.includes('오늘은 바로 내 띠인 뱀의 날이에요…'));
+  assert.doesNotMatch(json, /마주 서는|짝이 맞는/);
   assert.match(json, /금요일이에요… 칼퇴운부터 보세요/);
   assert.doesNotMatch(json, /생일 쪽지/);
   for (const label of ['💬 회의운', '🍚 점심운', '🏃 칼퇴운', '🍽️ 행운 메뉴', '🎨 행운의 색', `🌙 ${texts.news}`, '…그럼 이만. 🦉💨']) assert.ok(json.includes(label), label);

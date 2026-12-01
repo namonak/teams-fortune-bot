@@ -42,16 +42,17 @@ const viewButton = (id: string, title: string, visible: boolean) => ({
 // 받침이 있으면 '과', 없으면 '와'(뱀과, 쥐와)
 const withGwa = (word: string) => word + ((word.charCodeAt(word.length - 1) - 0xac00) % 28 ? '과' : '와');
 
+// 뜻을 먼저 쉬운 말로 쓰고, 전통 궁합 용어는 궁금한 분만 보도록 괄호로 둡니다.
 function why(rel: Relation, day: string) {
-  const reasons: Record<Relation, string> = {
-    육합: `${withGwa(day)} 짝이 맞는 육합이에요`,
-    삼합: `${withGwa(day)} 뜻이 맞는 삼합이에요`,
-    '형·해': `${withGwa(day)} 조금 부딪히는 형·해예요`,
-    충: `${withGwa(day)} 마주 서는 충이에요`,
-    보통: `${withGwa(day)} 특별한 관계가 없어요`,
-    '오늘의 띠': `오늘이 바로 ${day}의 날이에요`,
+  if (rel === '오늘의 띠') return `오늘은 바로 내 띠인 ${day}의 날이에요…`;
+  const reasons: Record<Exclude<Relation, '오늘의 띠'>, string> = {
+    육합: `${withGwa(day)} 단짝 띠라 술술 풀리는 날이에요… (육합)`,
+    삼합: `${withGwa(day)} 손발이 잘 맞는 띠예요… (삼합)`,
+    보통: `${withGwa(day)}는 무난한 사이라 평범한 하루예요…`,
+    '형·해': `${withGwa(day)} 살짝 삐걱대는 띠라 말조심하면 좋아요… (형·해)`,
+    충: `${withGwa(day)} 정반대 띠라 부딪히기 쉬워요… 쉬어 가세요… (충)`,
   };
-  return `${reasons[rel]}…`;
+  return `오늘은 ${day}날… ${reasons[rel]}`;
 }
 
 function subtitle(hint: DayHint | null, year: number) {
@@ -141,7 +142,7 @@ export function buildFortuneCard(facts: DayFacts, texts: DayTexts, iconUrl: stri
       viewButton('toStar', '⭐ 별로 보기', false),
       ...rowItems,
       { type: 'TextBlock', text: `🌙 ${texts.news}`, wrap: true, separator: true },
-      { type: 'TextBlock', text: `오늘은 ${facts.ganji}일(${dayAnimal}날)이에요… 재미로만 봐 주세요…`, isSubtle: true, size: 'Small', wrap: true },
+      { type: 'TextBlock', text: `오늘은 ${dayAnimal}날(${facts.ganji}일)이에요… 재미로만 봐 주세요…`, isSubtle: true, size: 'Small', wrap: true },
       { type: 'TextBlock', text: '…그럼 이만. 🦉💨', isSubtle: true, horizontalAlignment: 'Right', spacing: 'None' },
     ],
   };

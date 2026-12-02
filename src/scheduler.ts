@@ -1,5 +1,5 @@
 import { CardFactory, type CloudAdapter } from '@microsoft/agents-hosting';
-import { isBusinessDay, kstParts, parseBirthdays } from './calendar.js';
+import { isBusinessDay, kstParts, roomBirthdays } from './calendar.js';
 import { buildFortuneCard } from './cards.js';
 import { buildDayFacts } from './domain.js';
 import { generateTexts } from './llm.js';
@@ -27,7 +27,7 @@ export function ensureFortune(store: Store, date: string, deps: FortuneDeps): Pr
   let p = inFlight.get(date);
   if (!p) {
     p = (async () => {
-      const facts = buildDayFacts(date, parseBirthdays(deps.env.BIRTHDAYS));
+      const facts = buildDayFacts(date, [...roomBirthdays(deps.env).values()]);
       const { texts, source } = await generateTexts(facts, store.recentNews(date), deps.env, deps.fetchImpl);
       store.saveFortune({ date, facts, texts, source });
       // 먼저 저장된 운세가 있으면 그쪽을 쓴다
@@ -52,7 +52,7 @@ export async function runScheduledTasks(adapter: Pick<CloudAdapter, 'continueCon
     if (generating.get(store)?.has(date)) return;
     fortune = await ensureFortune(store, date, deps);
   }
-  const card = CardFactory.adaptiveCard(buildFortuneCard(fortune.facts, fortune.texts, deps.iconUrl));
+  const rooms = roomBirthdays(deps.env);
   const sending = sendingByStore.get(store) ?? new Set<string>();
   sendingByStore.set(store, sending);
   for (const { id, reference } of due) {
@@ -62,6 +62,8 @@ export async function runScheduledTasks(adapter: Pick<CloudAdapter, 'continueCon
     if (!isSendWindow(now, store.sendTime(id)) || sending.has(key) || !store.claimDelivery(id, date, now)) continue;
     sending.add(key);
     try {
+      // 생일 쪽지와 띠별 이름은 대화방 명단마다 다르다. 카드 생성이 실패해도 claim을 풀고 다음 대화방으로 넘어간다
+      const card = CardFactory.adaptiveCard(buildFortuneCard(fortune.facts, fortune.texts, deps.iconUrl, rooms.get(id)));
       // continueConversation은 logic 안 예외를 onTurnError로 넘기고 정상 종료하므로 안에서 잡아 밖에서 다시 던진다
       let messageId: string | undefined, error: unknown;
       await adapter.continueConversation(appId, reference, async (context) => {

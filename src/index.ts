@@ -1,7 +1,7 @@
 import express from 'express';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ActivityHandler, CardFactory, CloudAdapter, MessageFactory, authorizeJWT, getAuthConfigWithDefaults, type AuthConfiguration, type TurnContext } from '@microsoft/agents-hosting';
-import { kstParts } from './calendar.js';
+import { kstParts, roomBirthdays, type Birthday } from './calendar.js';
 import { NOT_YET_TEXT, TIME_FORMAT_TEXT, buildFortuneCard, greetingText, helpText, timeSetText, timeShowText } from './cards.js';
 import { runScheduledTasks, type FortuneDeps } from './scheduler.js';
 import { Store } from './store.js';
@@ -30,7 +30,7 @@ export function parseCommand(text: string): Command {
 }
 
 // 멘션 응답은 저장본만 쓰고 LLM을 새로 부르지 않는다
-export function mentionReply(store: Store, conversationId: string, text: string, now: Date, iconUrl: string, who = ''): { card: Record<string, unknown> } | { text: string } {
+export function mentionReply(store: Store, conversationId: string, text: string, now: Date, iconUrl: string, who = '', birthdays: Birthday[] = []): { card: Record<string, unknown> } | { text: string } {
   const command = parseCommand(text);
   switch (command.kind) {
     case 'help': return { text: helpText(store.sendTime(conversationId)) };
@@ -42,7 +42,7 @@ export function mentionReply(store: Store, conversationId: string, text: string,
       return { text: timeSetText(command.time, who.replace(/[*_`[\]<>]/g, '').trim()) };
   }
   const fortune = store.getFortune(kstParts(now).date);
-  return fortune ? { card: buildFortuneCard(fortune.facts, fortune.texts, iconUrl) } : { text: NOT_YET_TEXT };
+  return fortune ? { card: buildFortuneCard(fortune.facts, fortune.texts, iconUrl, birthdays) } : { text: NOT_YET_TEXT };
 }
 
 // 30초 주기 호출부. 실패해도 프로세스를 멈추지 않고 다음 주기에 다시 시도한다
@@ -55,7 +55,7 @@ export async function runScheduledTick(adapter: Pick<CloudAdapter, 'continueConv
 }
 
 export class FortuneBot extends ActivityHandler {
-  constructor(private store: Store, private iconUrl: string) {
+  constructor(private store: Store, private iconUrl: string, private rooms = new Map<string, Birthday[]>()) {
     super();
     // 봇 자신이 추가되면 설치로 보고 대화방을 저장한 뒤 한 번 인사한다
     this.onMembersAdded(async (context, next) => {
@@ -66,7 +66,8 @@ export class FortuneBot extends ActivityHandler {
     this.onMessage(async (context, next) => {
       this.remember(context);
       context.activity.removeRecipientMention();
-      const reply = mentionReply(this.store, context.activity.conversation?.id ?? '', context.activity.text ?? '', new Date(), this.iconUrl, context.activity.from?.name ?? '');
+      const id = context.activity.conversation?.id ?? '';
+      const reply = mentionReply(this.store, id, context.activity.text ?? '', new Date(), this.iconUrl, context.activity.from?.name ?? '', this.rooms.get(id));
       await context.sendActivity('card' in reply
         ? MessageFactory.attachment(CardFactory.adaptiveCard(reply.card))
         : { type: 'message', text: reply.text, textFormat: 'markdown' } as never);
@@ -97,13 +98,14 @@ export function createApp(env: NodeJS.ProcessEnv = process.env) {
   for (const key of ['MicrosoftAppId', 'MicrosoftAppPassword', 'MicrosoftAppTenantId'])
     if (!env[key]?.trim()) throw new Error(`.env에 ${key} 설정이 필요합니다`);
   if (!env.OPENROUTER_API_KEY?.trim()) console.log('OPENROUTER_API_KEY가 없어 템플릿 문장만 씁니다');
+  if (env.BIRTHDAYS?.trim()) console.warn('BIRTHDAYS는 더 이상 쓰지 않습니다. 대화방별로 BIRTHDAYS_<이름>=대화방ID|명단 형식으로 옮겨 주세요');
   const appId = env.MicrosoftAppId!;
   const auth = getAuthConfigWithDefaults({ clientId: appId, clientSecret: env.MicrosoftAppPassword, tenantId: env.MicrosoftAppTenantId });
   const adapter = createAdapter(auth);
   const store = Store.open(env.DATABASE_PATH ?? './data/team-fortune-bot.sqlite');
   const iconUrl = `${(env.PUBLIC_BASE_URL ?? '').replace(/\/+$/, '')}/assets/owl.png`;
   const deps: FortuneDeps = { env, iconUrl };
-  const bot = new FortuneBot(store, iconUrl);
+  const bot = new FortuneBot(store, iconUrl, roomBirthdays(env));
 
   // 종료할 때 진행 중인 발송이 끝난 뒤 저장소를 닫는다
   const running = new Set<Promise<void>>();

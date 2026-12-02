@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { birthdaysFor, dayHint, type Birthday, type BirthdayFacts, type DayHint } from './calendar.js';
+import { birthdayKind, birthdaysFor, dayHint, type Birthday, type BirthdayKind, type DayHint } from './calendar.js';
 
 export const ANIMALS = ['쥐', '소', '호랑이', '토끼', '용', '뱀', '말', '양', '원숭이', '닭', '개', '돼지'] as const;
 
@@ -22,6 +22,15 @@ export function dayGanji(date: string) {
 
 export function yearGanji(year: number) {
   return ganji(year - 4);
+}
+
+// 설날 기준 띠(설 전에 태어나면 전년도 띠). 한국 음력(ICU의 dangi 달력)의 해를 씁니다.
+// 연도가 없거나 실행 환경이 dangi 달력을 지원하지 않으면 null(띠별 이름만 빠집니다)
+export function zodiacOf(b: Birthday): number | null {
+  if (!b.year) return null;
+  const parts = new Intl.DateTimeFormat('ko-KR-u-ca-dangi', { year: 'numeric', timeZone: 'UTC' }).formatToParts(new Date(`${b.year}-${b.monthDay}T00:00:00Z`));
+  const year = parts.find((p) => (p.type as string) === 'relatedYear')?.value;
+  return year ? yearGanji(Number(year)).branch : null;
 }
 
 // 형: 호랑이·뱀·원숭이, 소·개·양, 쥐·토끼
@@ -60,12 +69,13 @@ export type RowFacts = { animal: number; relation: Relation; stars: number; meet
 
 export type DayFacts = {
   date: string; weekday: number; ganji: string; dayBranch: number; rows: RowFacts[];
-  best: number; rest: number; hint: DayHint | null; birthday: BirthdayFacts | null;
+  best: number; rest: number; hint: DayHint | null; birthdayKinds: BirthdayKind[];
 };
 
 const clamp = (v: number) => Math.min(5, Math.max(1, v));
 
-export function buildDayFacts(date: string, birthdays: Birthday[]): DayFacts {
+// 생일자 이름은 저장하지 않고, 대화방 명단 전체에서 그날 필요한 생일 문장 종류(당일, 미리 축하)만 담습니다.
+export function buildDayFacts(date: string, rooms: Birthday[][] = []): DayFacts {
   const { name, branch } = dayGanji(date);
   const weekday = new Date(date).getUTCDay();
   const rows = ANIMALS.map((_, animal): RowFacts => {
@@ -86,6 +96,9 @@ export function buildDayFacts(date: string, birthdays: Birthday[]): DayFacts {
     best: rows.findIndex((r) => r.relation === '육합'),
     rest: rows.findIndex((r) => r.relation === '충'),
     hint: dayHint(date),
-    birthday: birthdaysFor(date, birthdays),
+    birthdayKinds: [...new Set(rooms.flatMap((list) => {
+      const b = birthdaysFor(date, list);
+      return b ? [birthdayKind(b)] : [];
+    }))].sort(),
   };
 }

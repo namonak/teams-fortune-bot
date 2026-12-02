@@ -48,23 +48,38 @@ export function dayHint(date: string): DayHint | null {
   return w === 1 ? '월요일' : w === 5 ? '금요일' : null;
 }
 
-export type Birthday = { name: string; monthDay: string };
+export type Birthday = { name: string; monthDay: string; year?: number };
 
-// '이름:MM-DD'를 쉼표로 이은 값에서 형식과 날짜가 올바른 항목만 읽습니다.
+// '이름:YYYY-MM-DD' 또는 '이름:MM-DD'를 쉼표로 이은 값에서 형식과 날짜가 올바른 항목만 읽습니다.
+// 연도가 있으면 띠별 상세에 이름이 나오고, 없으면 생일 쪽지에만 나옵니다.
 export function parseBirthdays(raw: string | undefined): Birthday[] {
   const list: Birthday[] = [];
   for (const item of (raw ?? '').split(',')) {
-    const m = /^(.+?):(\d{2})-(\d{2})$/.exec(item.trim());
+    const m = /^(.+?):(?:(\d{4})-)?(\d{2})-(\d{2})$/.exec(item.trim());
     if (!m) continue;
-    const name = m[1].trim(), month = Number(m[2]), day = Number(m[3]);
-    // 윤년(2000년)으로 검사해 02-29를 허용합니다.
-    const check = new Date(Date.UTC(2000, month - 1, day));
-    if (name && check.getUTCMonth() === month - 1 && check.getUTCDate() === day) list.push({ name, monthDay: `${m[2]}-${m[3]}` });
+    const name = m[1].trim(), year = m[2] ? Number(m[2]) : undefined, month = Number(m[3]), day = Number(m[4]);
+    // 연도가 없으면 윤년(2000년)으로 검사해 02-29를 허용합니다.
+    const check = new Date(Date.UTC(year ?? 2000, month - 1, day));
+    if (name && check.getUTCMonth() === month - 1 && check.getUTCDate() === day)
+      list.push({ name, monthDay: `${m[3]}-${m[4]}`, ...(year ? { year } : {}) });
   }
   return list;
 }
 
+// .env의 BIRTHDAYS_<아무 이름>='대화방 ID|명단'을 대화방 ID별 명단으로 읽습니다. 같은 대화방이 여러 번 나오면 합칩니다.
+export function roomBirthdays(env: Record<string, string | undefined>): Map<string, Birthday[]> {
+  const rooms = new Map<string, Birthday[]>();
+  for (const [key, value] of Object.entries(env)) {
+    if (!key.startsWith('BIRTHDAYS_') || !value?.includes('|')) continue;
+    const [id, list] = [value.slice(0, value.indexOf('|')).trim(), value.slice(value.indexOf('|') + 1)];
+    if (id) rooms.set(id, [...(rooms.get(id) ?? []), ...parseBirthdays(list)]);
+  }
+  return rooms;
+}
+
 export type BirthdayFacts = { today: string[]; ahead: string[]; when: '내일은' | '주말에' | '연휴에' | null };
+export type BirthdayKind = '당일' | '미리 축하';
+export const birthdayKind = (b: BirthdayFacts): BirthdayKind => b.today.length ? '당일' : '미리 축하';
 
 const isLeap = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
 

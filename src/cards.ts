@@ -1,6 +1,7 @@
-import type { DayHint } from './calendar.js';
-import { ANIMALS, seeded, yearGanji, type DayFacts, type Relation } from './domain.js';
-import type { DayTexts } from './llm.js';
+import { birthdayKind, birthdaysFor, type Birthday, type DayHint } from './calendar.js';
+import { ANIMALS, seeded, yearGanji, zodiacOf, type DayFacts, type Relation } from './domain.js';
+import { BIRTHDAY_FIELD, type DayTexts } from './llm.js';
+import { BIRTHDAY } from './templates.js';
 
 // 'HH:MM' → '오전 9시 30분'
 export function timeLabel(hhmm: string) {
@@ -66,9 +67,12 @@ function subtitle(hint: DayHint | null, year: number) {
   return `${hint ? lead[hint] : '저… 두고 갈게요…'} 자기 띠를 누르면 펼쳐져요…`;
 }
 
-function birthdayBox(facts: DayFacts, text: string | null) {
-  const b = facts.birthday;
+// 대화방 명단으로 생일 쪽지를 만듭니다. 그 종류의 문장이 저장본에 없으면(운세 생성 뒤 명단이 바뀐 경우) 템플릿 문장을 씁니다.
+function birthdayBox(date: string, birthdays: Birthday[], texts: DayTexts) {
+  const b = birthdaysFor(date, birthdays);
   if (!b) return [];
+  const field = BIRTHDAY_FIELD[birthdayKind(b)];
+  const text = texts[field] ?? BIRTHDAY[seeded(`${date}:${field}`, 0, BIRTHDAY.length - 1)];
   const list = (names: string[]) => names.map((n) => `**${n}**님`).join(', ');
   const lines: string[] = [];
   if (b.today.length) lines.push(`오늘은 ${list(b.today)} 생일이에요…`);
@@ -78,17 +82,19 @@ function birthdayBox(facts: DayFacts, text: string | null) {
     items: [
       { type: 'TextBlock', text: '🎂 생일 쪽지', weight: 'Bolder' },
       { type: 'TextBlock', text: lines.join(' '), wrap: true },
-      ...(text ? [{ type: 'TextBlock', text, wrap: true }] : []),
+      { type: 'TextBlock', text, wrap: true },
     ],
   }];
 }
 
 // 구조와 ID는 시안 docs/superpowers/specs/mockup/index.html의 card 객체를 따릅니다.
-export function buildFortuneCard(facts: DayFacts, texts: DayTexts, iconUrl: string): Record<string, unknown> {
+// birthdays는 이 카드를 받는 대화방의 생일 명단입니다.
+export function buildFortuneCard(facts: DayFacts, texts: DayTexts, iconUrl: string, birthdays: Birthday[] = []): Record<string, unknown> {
   const [year, month, day] = facts.date.split('-').map(Number);
   const dayAnimal = ANIMALS[facts.dayBranch];
 
   const rowItems = facts.rows.flatMap((r, i) => {
+    const people = birthdays.filter((b) => zodiacOf(b) === r.animal).map((b) => `${b.name}님`);
     const key = (item: string) => `${facts.date}:${r.animal}:${item}`;
     const detailFacts = (fmt: (n: number, item: string) => string) => [
       { title: '💬 회의운', value: fmt(r.meeting, 'meeting') },
@@ -121,6 +127,7 @@ export function buildFortuneCard(facts: DayFacts, texts: DayTexts, iconUrl: stri
           { type: 'FactSet', id: `dp${i}`, isVisible: false, spacing: 'None', facts: detailFacts((n, item) => `${score(n, key(item))}점`) },
           { type: 'TextBlock', text: texts.rows[i].extra, wrap: true },
           { type: 'TextBlock', text: why(r.relation, dayAnimal), isSubtle: true, size: 'Small', spacing: 'Small' },
+          ...(people.length ? [{ type: 'TextBlock', text: `🙋 이 방의 ${ANIMALS[r.animal]}띠: ${people.join(', ')}`, size: 'Small', wrap: true, spacing: 'Small' }] : []),
         ],
       },
     ];
@@ -136,7 +143,7 @@ export function buildFortuneCard(facts: DayFacts, texts: DayTexts, iconUrl: stri
           { type: 'TextBlock', text: subtitle(facts.hint, year), isSubtle: true, wrap: true, spacing: 'None' },
         ] },
       ] },
-      ...birthdayBox(facts, texts.birthday),
+      ...birthdayBox(facts.date, birthdays, texts),
       { type: 'TextBlock', text: `오늘 제일 좋은 띠는 **${ANIMALS[facts.best]}**… **${ANIMALS[facts.rest]}**띠는 쉬어 가세요…`, wrap: true, spacing: 'Medium' },
       viewButton('toScore', '🔢 점수로 보기', true),
       viewButton('toStar', '⭐ 별로 보기', false),

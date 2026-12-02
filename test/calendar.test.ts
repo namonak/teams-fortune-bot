@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { birthdaysFor, dayHint, isBusinessDay, kstParts, nextBusinessDay, parseBirthdays } from '../src/calendar.js';
+import { birthdaysFor, dayHint, isBusinessDay, kstParts, nextBusinessDay, parseBirthdays, roomBirthdays } from '../src/calendar.js';
 
 test('업무일과 날짜 힌트', () => {
   assert.equal(isBusinessDay('2026-11-28'), false);          // 토
@@ -20,6 +20,20 @@ test('BIRTHDAYS 파싱은 잘못된 항목을 건너뜀', () => {
   assert.deepEqual(parseBirthdays(' 홍길동:12-12 , 김철수:02-29\r,,홍길동:13-40,콜론없음, 김철수:7-5'),
     [{ name: '홍길동', monthDay: '12-12' }, { name: '김철수', monthDay: '02-29' }]);
   assert.deepEqual(parseBirthdays(undefined), []);
+  // 연도는 선택이고, 연도가 있으면 그해 달력으로 검사한다
+  assert.deepEqual(parseBirthdays('홍길동:1987-06-24,김철수:1999-02-29,김철수:2000-02-29,홍길동:87-06-24'),
+    [{ name: '홍길동', monthDay: '06-24', year: 1987 }, { name: '김철수', monthDay: '02-29', year: 2000 }]);
+});
+test('대화방별 생일 명단', () => {
+  const rooms = roomBirthdays({
+    BIRTHDAYS_TEAM: ' 19:a@thread.v2 | 홍길동:1987-06-24,김철수:12-12',
+    BIRTHDAYS_CLUB: '19:b@thread.v2|홍길동:1987-06-24',
+    BIRTHDAYS_MORE: '19:b@thread.v2|김철수:03-01',
+    BIRTHDAYS: '홍길동:01-01', BIRTHDAYS_BAD: '구분자없음', OTHER: '19:c|홍길동:01-01',
+  });
+  assert.deepEqual([...rooms.keys()], ['19:a@thread.v2', '19:b@thread.v2']);
+  assert.deepEqual(rooms.get('19:a@thread.v2')!.map((b) => b.name), ['홍길동', '김철수']);
+  assert.deepEqual(rooms.get('19:b@thread.v2'), [{ name: '홍길동', monthDay: '06-24', year: 1987 }, { name: '김철수', monthDay: '03-01' }]);
 });
 test('생일 대상', () => {
   const list = [{ name: '홍길동', monthDay: '12-12' }, { name: '김철수', monthDay: '12-13' }];

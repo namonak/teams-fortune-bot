@@ -177,3 +177,14 @@ for (const ok of [true, false]) {
     assert.equal(store.claimDelivery('c1', '2026-11-27', new Date('2026-11-27T00:30:00Z')), false);
   });
 }
+
+test('생일 쪽지는 명단이 있는 대화방 카드에만 나간다', async () => {
+  const adapter = fakeAdapter(), deps = fakeDeps();
+  deps.env = { ...deps.env, BIRTHDAYS_TEAM: 'c1|홍길동:11-27' };
+  const store = Store.open(':memory:'); store.activateConversation('c1', ref('c1')); store.activateConversation('c2', ref('c2'));
+  await runScheduledTasks(adapter, 'app', store, deps, new Date('2026-11-27T09:00:00+09:00'));
+  const cards = Object.fromEntries(adapter.sent.map((s) => [s.conversation, JSON.stringify(s.activity)]));
+  assert.match(cards.c1, /생일 쪽지/);
+  assert.doesNotMatch(cards.c2, /생일 쪽지/);
+  assert.equal(deps.calls, 1);
+});

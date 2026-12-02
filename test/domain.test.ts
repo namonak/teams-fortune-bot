@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ANIMALS, COLORS, MENUS, STARS, buildDayFacts, dayGanji, relation, seeded, yearGanji } from '../src/domain.js';
+import { ANIMALS, COLORS, MENUS, STARS, buildDayFacts, dayGanji, relation, seeded, yearGanji, zodiacOf } from '../src/domain.js';
 
 test('일진 검증값', () => {
   assert.deepEqual(dayGanji('2000-01-01'), { name: '무오', branch: 6 });
@@ -47,4 +47,25 @@ test('하루 운세 값', () => {
   for (const r of f.rows) assert.equal(r.leave, clamp(clamp(r.stars + seeded(`2026-11-27:${r.animal}:leave`, -2, 2)) + 1), ANIMALS[r.animal]);
   assert.ok(f.rows.every((r) => MENUS.includes(r.menu) && COLORS.includes(r.color)));
   assert.equal(f.hint, '금요일');
+});
+
+test('띠는 설날 기준', () => {
+  const z = (d: string) => { const v = zodiacOf({ name: '홍길동', monthDay: d.slice(5), year: Number(d.slice(0, 4)) }); return v === null ? null : ANIMALS[v]; };
+  assert.equal(z('1980-01-30'), '양'); // 1980년 설(2월 16일) 전
+  assert.equal(z('1980-02-16'), '원숭이');
+  assert.equal(z('1998-01-22'), '소'); // 1998년 설(1월 28일) 전
+  assert.equal(z('1997-02-07'), '쥐'); // 1997년 한국 설은 2월 8일(중국은 2월 7일)
+  assert.equal(z('1997-02-08'), '소');
+  assert.equal(z('1987-06-24'), '토끼');
+  assert.equal(zodiacOf({ name: '홍길동', monthDay: '06-24' }), null);
+});
+test('dangi 달력이 없는 실행 환경에서는 띠를 모름(null)으로 본다', (t) => {
+  t.mock.method(Intl.DateTimeFormat.prototype, 'formatToParts', () => [{ type: 'year', value: '1987' }]);
+  assert.equal(zodiacOf({ name: '홍길동', monthDay: '06-24', year: 1987 }), null);
+});
+test('생일 문장 종류는 대화방 명단 전체에서 모은다', () => {
+  assert.deepEqual(buildDayFacts('2026-12-11').birthdayKinds, []);
+  assert.deepEqual(buildDayFacts('2026-12-11', [[{ name: '홍길동', monthDay: '12-11' }], [{ name: '김철수', monthDay: '12-12' }]]).birthdayKinds, ['당일', '미리 축하']);
+  assert.deepEqual(buildDayFacts('2026-12-11', [[{ name: '김철수', monthDay: '12-13' }], []]).birthdayKinds, ['미리 축하']);
+  assert.equal(JSON.stringify(buildDayFacts('2026-12-11', [[{ name: '홍길동', monthDay: '12-11' }]])).includes('홍길동'), false);
 });

@@ -1,12 +1,14 @@
+import type { BirthdayKind } from './calendar.js';
 import { ANIMALS, seeded, type DayFacts } from './domain.js';
 import { BIRTHDAY, EXTRAS, LINES, NEWS } from './templates.js';
 
-export type DayTexts = { rows: { line: string; extra: string }[]; news: string; birthday: string | null };
+export type DayTexts = { rows: { line: string; extra: string }[]; news: string; birthdayToday: string | null; birthdayAhead: string | null };
+
+// 생일 문장 종류별 응답 칸 이름
+export const BIRTHDAY_FIELD = { 당일: 'birthdayToday', '미리 축하': 'birthdayAhead' } as const satisfies Record<BirthdayKind, keyof DayTexts>;
 export type LlmEnv = { OPENROUTER_API_KEY?: string; OPENROUTER_MODEL?: string; OPENROUTER_REASONING_EFFORT?: string; OPENROUTER_BASE_URL?: string };
 
 const WEEKDAYS = '일월화수목금토';
-
-const birthdayKind = (facts: DayFacts) => !facts.birthday ? '없음' : facts.birthday.today.length ? '당일' : '미리 축하';
 
 // 설계 문서 5.3절 가드레일입니다.
 const SYSTEM = `당신은 팀 단체방에 아침마다 띠별 운세 쪽지를 두고 가는 부엉이 「쓱부엉」입니다.
@@ -25,8 +27,8 @@ const SYSTEM = `당신은 팀 단체방에 아침마다 띠별 운세 쪽지를 
 - line은 40자 이하, extra·news·birthday는 60자 이하로 씁니다. 빈 문자열은 안 됩니다.
 - rows는 쥐, 소, 호랑이, 토끼, 용, 뱀, 말, 양, 원숭이, 닭, 개, 돼지 순서로 정확히 12개입니다.
 - news는 쓱부엉 근황 한 줄입니다. 최근 근황과 겹치지 않게 씁니다.
-- 생일 쪽지 종류가 없음이면 birthday를 빼고, 있으면 이름 없이 쓰는 축하 한 줄을 birthday에 넣습니다.
-JSON 하나만 답합니다: {"rows":[{"animal":"쥐","line":"한 줄 운세","extra":"펼친 내용의 한 줄"}],"news":"근황 한 줄","birthday":"생일 축하 한 줄"}`;
+- 생일 쪽지 종류에 당일이 있으면 birthdayToday에 오늘 생일 축하 한 줄을, 미리 축하가 있으면 birthdayAhead에 미리 축하하는 한 줄을 이름 없이 넣습니다. 종류에 없는 칸은 뺍니다.
+JSON 하나만 답합니다: {"rows":[{"animal":"쥐","line":"한 줄 운세","extra":"펼친 내용의 한 줄"}],"news":"근황 한 줄","birthdayToday":"오늘 생일 축하 한 줄","birthdayAhead":"미리 축하 한 줄"}`;
 
 // 설계 문서 5.2절 입력입니다. 이름, 생일 날짜, 생일 인원 수는 넣지 않습니다.
 export function buildPrompt(facts: DayFacts, recentNews: string[]) {
@@ -38,7 +40,7 @@ export function buildPrompt(facts: DayFacts, recentNews: string[]) {
     `일진: ${facts.ganji}일`,
     '띠별 운세 값:', ...rows,
     `최근 근황(반복 금지): ${recentNews.length ? recentNews.join(' / ') : '없음'}`,
-    `생일 쪽지 종류: ${birthdayKind(facts)}`,
+    `생일 쪽지 종류: ${facts.birthdayKinds.join(', ') || '없음'}`,
   ].join('\n');
   return { system: SYSTEM, user };
 }
@@ -50,8 +52,8 @@ const clean = (s: unknown) => typeof s === 'string'
 const fits = (s: string, max: number) => s.length > 0 && [...s].length <= max;
 
 // 하나라도 어긋나면 전체를 버립니다(설계 문서 5.2절).
-export function validateTexts(raw: unknown, wantBirthday: boolean): DayTexts | null {
-  const o = raw as { rows?: unknown; news?: unknown; birthday?: unknown } | null;
+export function validateTexts(raw: unknown, kinds: readonly BirthdayKind[]): DayTexts | null {
+  const o = raw as { rows?: unknown; news?: unknown; birthdayToday?: unknown; birthdayAhead?: unknown } | null;
   if (!o || typeof o !== 'object' || !Array.isArray(o.rows) || o.rows.length !== ANIMALS.length) return null;
   const rows: DayTexts['rows'] = [];
   for (const [i, r] of o.rows.entries()) {
@@ -60,9 +62,11 @@ export function validateTexts(raw: unknown, wantBirthday: boolean): DayTexts | n
     if (!fits(line, 40) || !fits(extra, 60)) return null;
     rows.push({ line, extra });
   }
-  const news = clean(o.news), birthday = wantBirthday ? clean(o.birthday) : null;
-  if (!fits(news, 60) || (birthday !== null && !fits(birthday, 60))) return null;
-  return { rows, news, birthday };
+  const news = clean(o.news);
+  const birthdayToday = kinds.includes('당일') ? clean(o.birthdayToday) : null;
+  const birthdayAhead = kinds.includes('미리 축하') ? clean(o.birthdayAhead) : null;
+  if (!fits(news, 60) || [birthdayToday, birthdayAhead].some((b) => b !== null && !fits(b, 60))) return null;
+  return { rows, news, birthdayToday, birthdayAhead };
 }
 
 const pick = <T>(list: readonly T[], key: string) => list[seeded(key, 0, list.length - 1)];
@@ -84,10 +88,12 @@ export function templateTexts(facts: DayFacts): DayTexts {
     const s = r.stars as keyof typeof LINES;
     return { line: pick(LINES[s], `${d}:${r.animal}:line`), extra: choose(EXTRAS[s], `${d}:${r.animal}:extra`) };
   });
-  return { rows, news, birthday: facts.birthday ? pick(BIRTHDAY, `${d}:birthday`) : null };
+  const birthday = (kind: BirthdayKind) => facts.birthdayKinds.includes(kind) ? pick(BIRTHDAY, `${d}:${BIRTHDAY_FIELD[kind]}`) : null;
+  return { rows, news, birthdayToday: birthday('당일'), birthdayAhead: birthday('미리 축하') };
 }
 
-function schema(wantBirthday: boolean) {
+function schema(kinds: readonly BirthdayKind[]) {
+  const birthdays = kinds.map((k) => BIRTHDAY_FIELD[k]);
   const str = { type: 'string' };
   return {
     type: 'json_schema',
@@ -101,9 +107,9 @@ function schema(wantBirthday: boolean) {
             items: { type: 'object', additionalProperties: false, properties: { animal: { type: 'string', enum: ANIMALS }, line: str, extra: str }, required: ['animal', 'line', 'extra'] },
           },
           news: str,
-          ...(wantBirthday ? { birthday: str } : {}),
+          ...Object.fromEntries(birthdays.map((k) => [k, str])),
         },
-        required: wantBirthday ? ['rows', 'news', 'birthday'] : ['rows', 'news'],
+        required: ['rows', 'news', ...birthdays],
       },
     },
   };
@@ -111,7 +117,6 @@ function schema(wantBirthday: boolean) {
 
 async function callLlm(facts: DayFacts, recentNews: string[], env: LlmEnv, fetchImpl: typeof fetch): Promise<DayTexts | string> {
   const { system, user } = buildPrompt(facts, recentNews);
-  const wantBirthday = facts.birthday !== null;
   // OpenRouter의 OpenAI 호환 API로 Gemini를 부릅니다. .env 값의 앞뒤 공백은 지웁니다.
   const base = (env.OPENROUTER_BASE_URL?.trim() || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
   try {
@@ -121,7 +126,7 @@ async function callLlm(facts: DayFacts, recentNews: string[], env: LlmEnv, fetch
       body: JSON.stringify({
         model: env.OPENROUTER_MODEL?.trim() || 'google/gemini-3.6-flash',
         reasoning_effort: env.OPENROUTER_REASONING_EFFORT?.trim() || 'low',
-        response_format: schema(wantBirthday),
+        response_format: schema(facts.birthdayKinds),
         messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
       }),
       signal: AbortSignal.timeout(60_000),
@@ -130,7 +135,7 @@ async function callLlm(facts: DayFacts, recentNews: string[], env: LlmEnv, fetch
     const body = await res.json() as { choices?: { message?: { content?: string } }[] };
     let parsed: unknown;
     try { parsed = JSON.parse(body.choices?.[0]?.message?.content ?? ''); } catch { return '형식 오류(JSON 아님)'; }
-    return validateTexts(parsed, wantBirthday) ?? '형식 오류(검증 실패)';
+    return validateTexts(parsed, facts.birthdayKinds) ?? '형식 오류(검증 실패)';
   } catch (e) {
     return (e as Error).name === 'TimeoutError' ? '시간 초과' : `요청 실패(${(e as Error).name})`;
   }

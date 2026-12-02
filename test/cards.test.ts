@@ -21,8 +21,9 @@ test('카드 구조', () => {
   for (const label of ['💬 회의운', '🍚 점심운', '🏃 칼퇴운', '🍽️ 행운 메뉴', '🎨 행운의 색', `🌙 ${texts.news}`, '…그럼 이만. 🦉💨']) assert.ok(json.includes(label), label);
 });
 test('생일 상자와 별점 유지', () => {
-  const facts = buildDayFacts('2026-12-11', [{ name: '홍길동', monthDay: '12-12' }, { name: '김철수', monthDay: '12-13' }]);
-  const json = JSON.stringify(buildFortuneCard(facts, { ...templateTexts(facts), birthday: '케이크…' }, 'u'));
+  const room = [{ name: '홍길동', monthDay: '12-12' }, { name: '김철수', monthDay: '12-13' }];
+  const facts = buildDayFacts('2026-12-11', [room]);
+  const json = JSON.stringify(buildFortuneCard(facts, { ...templateTexts(facts), birthdayAhead: '케이크…' }, 'u', room));
   assert.match(json, /주말에 \*\*홍길동\*\*님, \*\*김철수\*\*님 생일이 있어요… 미리 두고 가요…/);
   assert.match(json, /🎂 생일 쪽지/);
   assert.match(json, /케이크…/);
@@ -60,8 +61,28 @@ test('점수 구간과 색', () => {
   }
   assert.equal(score(4, 'a'), score(4, 'a'));
 });
-test('최대 길이 문장에서도 28KB 이하', () => {
-  const facts = buildDayFacts('2026-12-11', [{ name: '가'.repeat(10), monthDay: '12-12' }]);
-  const texts = { rows: ANIMALS.map(() => ({ line: '가'.repeat(40), extra: '가'.repeat(60) })), news: '가'.repeat(60), birthday: '가'.repeat(60) };
-  assert.ok(Buffer.byteLength(JSON.stringify(buildFortuneCard(facts, texts, 'https://fortune-bot.namonak.dev/assets/owl.png'))) < 28 * 1024);
+test('생일 상자는 대화방 명단을 따르고, 띠별 상세에 그 방의 띠 사람이 나온다', () => {
+  const team = [{ name: '홍길동', monthDay: '12-02', year: 1987 }, { name: '김철수', monthDay: '01-30', year: 1980 }, { name: '연도없음', monthDay: '05-05' }];
+  const facts = buildDayFacts('2026-12-02', [team, []]);
+  const texts = { ...templateTexts(facts), birthdayToday: '축하해요…' };
+  const card = JSON.stringify(buildFortuneCard(facts, texts, 'u', team));
+  assert.match(card, /오늘은 \*\*홍길동\*\*님 생일이에요…/);
+  assert.match(card, /축하해요…/);
+  assert.ok(card.includes('🙋 이 방의 토끼띠: 홍길동님'));
+  assert.ok(card.includes('🙋 이 방의 양띠: 김철수님')); // 1980년 설 전이라 양띠
+  assert.doesNotMatch(card, /연도없음님/);
+  // 명단이 없는 방은 생일 상자도 띠별 이름도 없다
+  const other = JSON.stringify(buildFortuneCard(facts, texts, 'u'));
+  assert.doesNotMatch(other, /생일 쪽지|🙋/);
+  // 그 종류 문장이 저장본에 없으면(생성 뒤 명단 추가) 템플릿 문장으로 채운다
+  const late = JSON.stringify(buildFortuneCard(buildDayFacts('2026-12-02'), templateTexts(buildDayFacts('2026-12-02')), 'u', team));
+  assert.match(late, /🎂 생일 쪽지/);
+});
+// Teams 봇 메시지 권장 한도(80KB)의 절반을 기준으로 둡니다.
+test('최대 길이 문장과 큰 명단(30명이 모두 내일 생일)에서도 40KB 이하', () => {
+  const room = Array.from({ length: 30 }, (_, i) => ({ name: '가'.repeat(9) + i, monthDay: '12-12', year: 1970 + i }));
+  const facts = buildDayFacts('2026-12-11', [room]);
+  const texts = { rows: ANIMALS.map(() => ({ line: '가'.repeat(40), extra: '가'.repeat(60) })), news: '가'.repeat(60), birthdayToday: null, birthdayAhead: '가'.repeat(60) };
+  const size = Buffer.byteLength(JSON.stringify(buildFortuneCard(facts, texts, 'https://fortune-bot.namonak.dev/assets/owl.png', room)));
+  assert.ok(size < 40 * 1024, `${size}`);
 });

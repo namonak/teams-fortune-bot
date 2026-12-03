@@ -40,9 +40,12 @@ test('인증 누락은 시작 거부, 무인증 요청은 401, healthz와 아이
 test('명령 해석과 멘션 응답', () => {
   for (const t of [' ', '오늘', ' 오늘 운세 ']) assert.deepEqual(parseCommand(t), { kind: 'today' });
   for (const t of ['도움말', '뭐야']) assert.deepEqual(parseCommand(t), { kind: 'help' });
+  for (const t of ['방ID', ' 방 id ']) assert.deepEqual(parseCommand(t), { kind: 'roomId' });
   const s = Store.open(':memory:');
   assert.deepEqual(mentionReply(s, 'c', '', new Date('2026-11-28T03:00:00Z'), 'u'), { text: NOT_YET_TEXT });
   assert.deepEqual(mentionReply(s, 'c', '도움말', new Date('2026-11-28T03:00:00Z'), 'u'), { text: helpText('09:00') });
+  assert.match((mentionReply(s, '19:aaaa@thread.v2', '방ID', new Date(), 'u') as { text: string }).text, /`19:aaaa@thread\.v2`/);
+  assert.doesNotMatch(helpText('09:00'), /방ID|방 ID/);
   const facts = buildDayFacts('2026-11-27', []), texts = templateTexts(facts);
   s.saveFortune({ date: '2026-11-27', facts, texts, source: 'template' });
   // 2026-11-27 23:00 KST(같은 날)

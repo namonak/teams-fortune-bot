@@ -8,7 +8,7 @@ import { Store } from './store.js';
 
 const TODAY_COMMANDS = new Set(['', '오늘', '오늘운세']);
 
-export type Command = { kind: 'today' | 'help' | 'showTime' | 'badTime' } | { kind: 'setTime'; time: string };
+export type Command = { kind: 'today' | 'help' | 'showTime' | 'badTime' | 'roomId' } | { kind: 'setTime'; time: string };
 
 // 'H:MM'·'HH:MM'을 'HH:MM'으로 바꾼다. 07:00~18:00 밖이면 null
 export function parseSendTime(arg: string): string | null {
@@ -26,7 +26,10 @@ export function parseCommand(text: string): Command {
     const value = parseSendTime(time[1].trim());
     return value ? { kind: 'setTime', time: value } : { kind: 'badTime' };
   }
-  return { kind: TODAY_COMMANDS.has(t.replace(/\s+/g, '')) ? 'today' : 'help' };
+  const compact = t.replace(/\s+/g, '');
+  // 관리자용 명령이라 도움말에는 넣지 않는다(README에만 안내)
+  if (compact.toLowerCase() === '방id') return { kind: 'roomId' };
+  return { kind: TODAY_COMMANDS.has(compact) ? 'today' : 'help' };
 }
 
 // 멘션 응답은 저장본만 쓰고 LLM을 새로 부르지 않는다
@@ -36,6 +39,7 @@ export function mentionReply(store: Store, conversationId: string, text: string,
     case 'help': return { text: helpText(store.sendTime(conversationId)) };
     case 'showTime': return { text: timeShowText(store.sendTime(conversationId)) };
     case 'badTime': return { text: TIME_FORMAT_TEXT };
+    case 'roomId': return { text: `이 방의 ID예요… 조용히 적어 가세요… 🦉💨\n\n\`${conversationId}\`` };
     case 'setTime':
       store.setSendTime(conversationId, command.time);
       // 표시 이름은 마크다운으로 해석되지 않게 기호를 지운다

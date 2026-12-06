@@ -112,6 +112,17 @@ test('발송 시간 밖과 휴일에는 보내지 않음', async () => {
   assert.equal(adapter.sent.length, 0); assert.equal(deps.calls, 0);
 });
 
+test('매년 창립기념일에는 운세를 생성하거나 발송하지 않음', async () => {
+  const adapter = fakeAdapter(), deps = fakeDeps();
+  const store = Store.open(':memory:'); store.activateConversation('c1', ref('c1'));
+  for (const time of ['2026-12-31T00:00:30Z', '2027-12-31T00:00:30Z', '2029-12-31T00:00:30Z']) {
+    await runScheduledTasks(adapter, 'app', store, deps, new Date(time));
+  }
+  assert.equal(adapter.sent.length, 0);
+  assert.equal(deps.calls, 0);
+  assert.equal(isSendWindow(new Date('2026-12-30T00:00:30Z')), true);
+});
+
 test('09:30 재시작 뒤에도 보냄', async () => {
   const path = join(mkdtempSync(join(tmpdir(), 'fortune-')), 'x.sqlite');
   const before = Store.open(path); before.activateConversation('c1', ref('c1')); before.close();

@@ -61,6 +61,7 @@ npm run card:preview -- 2026-11-27                # 템플릿 문장으로 dist/
 | `PUBLIC_BASE_URL` | `https://fortune-bot.namonak.dev`. 카드 아이콘 주소(`/assets/owl.png`)의 앞부분입니다. 이 값이 없으면 아이콘 주소가 도메인 없는 상대 주소가 되어 Teams에서 아이콘이 보이지 않습니다. Compose는 값이 없을 때 이 주소를 기본값으로 씁니다. |
 | `DATABASE_PATH` | 로컬 `./data/team-fortune-bot.sqlite`, 컨테이너 `/data/team-fortune-bot.sqlite`. 폴더가 없으면 처음 실행할 때 만듭니다. |
 | `PORT` | 컨테이너 내부 `3978` |
+| `SCHEDULE_SOCKET` | 스케줄 API 소켓 파일. 비어 있으면 API를 사용하지 않습니다. |
 | `OPENROUTER_API_KEY` | OpenRouter API 키(장부장과 같은 변수 이름). 비우면 시작은 하되 템플릿 문장만 쓰고 기동 로그에 「OPENROUTER_API_KEY가 없어 템플릿 문장만 씁니다」를 남깁니다. |
 | `OPENROUTER_MODEL` | 필요할 때만 지정. 기본값 `google/gemini-3.6-flash`. 모델명에는 제공자 접두사(`google/`)가 필요합니다. |
 | `OPENROUTER_REASONING_EFFORT` | 필요할 때만 지정. 기본값 `low` |
@@ -80,8 +81,17 @@ npm run card:preview -- 2026-11-27                # 템플릿 문장으로 dist/
 
 ## 공휴일 표
 
-- 업무일 판정에 쓰는 공휴일 표(`src/holidays.ts`)에는 2026년과 2027년만 들어 있습니다.
+- 업무일 판정에 쓰는 공휴일 표(`src/holidays.ts`)에는 2026년과 2027년만 들어 있습니다. 임시공휴일처럼 예외인 날짜는 운영 대시보드에서 바꿉니다.
 - 매년 말에 다음 해 공휴일과 대체공휴일을 추가해야 합니다. 표에 없는 연도의 날짜를 판정하면 「공휴일 표에 YYYY년이 없습니다. src/holidays.ts를 갱신하세요」 경고 로그가 연도별로 한 번 남고, 그해는 주말과 창립기념일을 제외한 공휴일에도 카드를 보냅니다.
+
+## 운영 대시보드 연동
+
+`SCHEDULE_SOCKET`을 설정하면 운영 대시보드(`homelab-ops-dashboard`)에서 사용하는 스케줄 API를 유닉스 소켓(같은 서버 안의 프로그램끼리 통신하는 파일)에서 제공합니다. Compose에서는 `/run/ops/team-fortune-bot.sock`입니다.
+
+- 대시보드에서 대화방별 알림 시각과 켜기/끄기, 휴일을 바꿉니다. 변경한 내용은 표준 출력에 기록합니다.
+- 소켓 디렉터리 `/var/lib/ops-dashboard/sockets`(소유자 uid 1000)는 대시보드 저장소의 `host/install.sh`가 만듭니다. 봇보다 먼저 실행합니다.
+- 인증이 없는 API이므로 공개 포트에는 연결하지 않습니다. 공개 주소의 `/schedules`는 404를 반환합니다.
+- 소켓을 만들지 못하면 오류를 로그에 남기고 알림은 계속 보냅니다.
 
 ## 보안 검사
 

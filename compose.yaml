@@ -7,15 +7,19 @@ services:
     environment:
       PORT: 3978
       DATABASE_PATH: /data/team-fortune-bot.sqlite
+      SCHEDULE_SOCKET: /run/ops/team-fortune-bot.sock
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://fortune-bot.namonak.dev}
     ports:
       - "127.0.0.1:3981:3978"
     volumes:
       - fortune-data:/data
+      # 운영 대시보드와 통신하는 소켓 디렉터리입니다. homelab-ops-dashboard의 host/install.sh가 만듭니다.
+      - /var/lib/ops-dashboard/sockets:/run/ops
     restart: unless-stopped
     # 운영 대시보드 표시용 정보
     labels:
       ops.name: 쓱부엉
       ops.url: https://fortune-bot.namonak.dev
+      ops.schedule: team-fortune-bot
 volumes:
   fortune-data:

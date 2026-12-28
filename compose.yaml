@@ -13,5 +13,9 @@ services:
     volumes:
       - fortune-data:/data
     restart: unless-stopped
+    # 운영 대시보드 표시용 정보
+    labels:
+      ops.name: 쓱부엉
+      ops.url: https://fortune-bot.namonak.dev
 volumes:
   fortune-data:

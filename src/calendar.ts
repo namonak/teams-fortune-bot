@@ -20,7 +20,7 @@ const weekday = (date: string) => new Date(date).getUTCDay();
 
 export function isBusinessDay(date: string) {
   const w = weekday(date);
-  return w !== 0 && w !== 6 && !date.endsWith('-12-31') && !isKoreanHoliday(date);
+  return w !== 0 && w !== 6 && !isKoreanHoliday(date);
 }
 
 export function nextBusinessDay(date: string) {

@@ -43,7 +43,7 @@ export function ensureFortune(store: Store, date: string, deps: FortuneDeps): Pr
 const sendingByStore = new WeakMap<Store, Set<string>>();
 
 export async function runScheduledTasks(adapter: Pick<CloudAdapter, 'continueConversation'>, appId: string, store: Store, deps: FortuneDeps, now = new Date()) {
-  const due = store.conversationReferences().filter((c) => isSendWindow(now, c.sendTime));
+  const due = store.conversationReferences().filter((c) => isSendWindow(now, c.sendTime) && store.isEnabled(c.id));
   if (!due.length) return;
   const { date } = kstParts(now);
   let fortune = store.getFortune(date);
@@ -58,8 +58,8 @@ export async function runScheduledTasks(adapter: Pick<CloudAdapter, 'continueCon
   for (const { id, reference } of due) {
     // 앞 주기의 발송이 아직 끝나지 않은 대화방은 claim하지 않는다(늦은 응답 중 5분 재확보로 두 번 나가는 것을 막는다)
     const key = `${id}\n${date}`;
-    // 앞 대화방 발송을 기다리는 사이 시각이 바뀌었을 수 있어 저장된 시각을 다시 확인한다
-    if (!isSendWindow(now, store.sendTime(id)) || sending.has(key) || !store.claimDelivery(id, date, now)) continue;
+    // 앞 대화방 발송을 기다리는 사이 시각을 바꾸거나 알림을 껐을 수 있어 저장된 값을 다시 확인한다
+    if (!isSendWindow(now, store.sendTime(id)) || !store.isEnabled(id) || sending.has(key) || !store.claimDelivery(id, date, now)) continue;
     sending.add(key);
     try {
       // 생일 쪽지와 띠별 이름은 대화방 명단마다 다르다. 카드 생성이 실패해도 claim을 풀고 다음 대화방으로 넘어간다

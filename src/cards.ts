@@ -22,6 +22,7 @@ export const NOT_YET_TEXT = '오늘 쪽지는… 아직이에요… 🦉💨';
 export const greetingText = (sendTime: string) => `저… 평일 ${timeLabel(sendTime)}에 쪽지 두고 갈게요… 🦉💨`;
 export const timeSetText = (sendTime: string, who: string) => `${who ? `${who}님 말씀대로… ` : ''}앞으로 평일 ${timeLabel(sendTime)}에 쪽지 둘게요… 🦉💨`;
 export const timeShowText = (sendTime: string) => `지금은 평일 ${timeLabel(sendTime)}에 쪽지를 두고 가요… 바꾸려면 \`@쓱부엉 시간 9:30\`처럼 불러 주세요… 🦉💨`;
+export const OFF_NOTE = '\n\n그런데… 지금은 쪽지가 꺼져 있어요… 관리자가 다시 켜 주면 둘게요… 🦉💨';
 export const TIME_FORMAT_TEXT = '저… 시각은 07:00~18:00 사이로 `@쓱부엉 시간 9:30`처럼 적어 주세요… 🦉💨';
 
 const WEEKDAYS = '일월화수목금토';

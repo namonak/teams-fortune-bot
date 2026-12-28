@@ -2,9 +2,11 @@ import express from 'express';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ActivityHandler, CardFactory, CloudAdapter, MessageFactory, authorizeJWT, getAuthConfigWithDefaults, type AuthConfiguration, type TurnContext } from '@microsoft/agents-hosting';
 import { kstParts, roomBirthdays, type Birthday } from './calendar.js';
-import { NOT_YET_TEXT, TIME_FORMAT_TEXT, buildFortuneCard, greetingText, helpText, timeSetText, timeShowText } from './cards.js';
+import { NOT_YET_TEXT, OFF_NOTE, TIME_FORMAT_TEXT, buildFortuneCard, greetingText, helpText, timeSetText, timeShowText } from './cards.js';
+import { loadHolidayOverrides } from './holidays.js';
+import { createScheduleApp, serveSchedules } from './schedule-api.js';
 import { runScheduledTasks, type FortuneDeps } from './scheduler.js';
-import { Store } from './store.js';
+import { MAX_SEND_TIME, MIN_SEND_TIME, Store } from './store.js';
 
 const TODAY_COMMANDS = new Set(['', '오늘', '오늘운세']);
 
@@ -15,7 +17,7 @@ export function parseSendTime(arg: string): string | null {
   const m = /^(\d{1,2}):(\d{2})$/.exec(arg);
   if (!m || Number(m[2]) > 59) return null;
   const time = `${m[1].padStart(2, '0')}:${m[2]}`;
-  return time >= '07:00' && time <= '18:00' ? time : null;
+  return time >= MIN_SEND_TIME && time <= MAX_SEND_TIME ? time : null;
 }
 
 export function parseCommand(text: string): Command {
@@ -35,15 +37,16 @@ export function parseCommand(text: string): Command {
 // 멘션 응답은 저장본만 쓰고 LLM을 새로 부르지 않는다
 export function mentionReply(store: Store, conversationId: string, text: string, now: Date, iconUrl: string, who = '', birthdays: Birthday[] = []): { card: Record<string, unknown> } | { text: string } {
   const command = parseCommand(text);
+  const offNote = store.isEnabled(conversationId) ? '' : OFF_NOTE;
   switch (command.kind) {
-    case 'help': return { text: helpText(store.sendTime(conversationId)) };
-    case 'showTime': return { text: timeShowText(store.sendTime(conversationId)) };
+    case 'help': return { text: helpText(store.sendTime(conversationId)) + offNote };
+    case 'showTime': return { text: timeShowText(store.sendTime(conversationId)) + offNote };
     case 'badTime': return { text: TIME_FORMAT_TEXT };
     case 'roomId': return { text: `이 방의 ID예요… 조용히 적어 가세요… 🦉💨\n\n\`${conversationId}\`` };
     case 'setTime':
       store.setSendTime(conversationId, command.time);
       // 표시 이름은 마크다운으로 해석되지 않게 기호를 지운다
-      return { text: timeSetText(command.time, who.replace(/[*_`[\]<>]/g, '').trim()) };
+      return { text: timeSetText(command.time, who.replace(/[*_`[\]<>]/g, '').trim()) + offNote };
   }
   const fortune = store.getFortune(kstParts(now).date);
   return fortune ? { card: buildFortuneCard(fortune.facts, fortune.texts, iconUrl, birthdays) } : { text: NOT_YET_TEXT };
@@ -107,6 +110,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env) {
   const auth = getAuthConfigWithDefaults({ clientId: appId, clientSecret: env.MicrosoftAppPassword, tenantId: env.MicrosoftAppTenantId });
   const adapter = createAdapter(auth);
   const store = Store.open(env.DATABASE_PATH ?? './data/team-fortune-bot.sqlite');
+  loadHolidayOverrides(store.holidayOverrides());
   const iconUrl = `${(env.PUBLIC_BASE_URL ?? '').replace(/\/+$/, '')}/assets/owl.png`;
   const deps: FortuneDeps = { env, iconUrl };
   const bot = new FortuneBot(store, iconUrl, roomBirthdays(env));
@@ -118,9 +122,10 @@ export function createApp(env: NodeJS.ProcessEnv = process.env) {
     running.add(p);
   }, 30_000);
   timer.unref();
+  const schedules = env.SCHEDULE_SOCKET ? serveSchedules(createScheduleApp(store, (_id, time) => parseSendTime(time)), env.SCHEDULE_SOCKET) : null;
 
   const app = express();
-  app.locals.dispose = async () => { clearInterval(timer); await Promise.all(running); store.close(); };
+  app.locals.dispose = async () => { clearInterval(timer); schedules?.close(); await Promise.all(running); store.close(); };
   app.get('/healthz', (_req, res) => res.json({ ok: true }));
   // src/와 dist/ 어디서 실행해도 저장소 루트의 assets를 가리킨다
   app.use('/assets', express.static(fileURLToPath(new URL('../assets', import.meta.url))));
